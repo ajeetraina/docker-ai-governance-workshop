@@ -1,5 +1,7 @@
 # My Simspace labs
 
+Access the Simspace: [https://ajeetraina.github.io/docker-ai-governance-workshop/](https://ajeetraina.github.io/docker-ai-governance-workshop/.).
+
 Interactive, fully in-browser labs built on
 [Simspace](https://github.com/dockersamples/simspace). Everything in the terminal
 is simulated — no real Docker, backend, or network — so it runs the same for
