@@ -128,17 +128,20 @@ scenarios:
       state: { image.hardened: true }
     then:
       state: { scout: { scanned: true } }
+      # Same Overview layout as the community scan (real `docker scout cves`
+      # format) — but a DHI target: SBOM/provenance from attestation, 0 CVEs.
       output:
         - "    i Target image is a Docker Hardened Image"
-        - "    ✓ SBOM obtained from attestation, 43 packages found"
+        - "    ✓ SBOM obtained from attestation, 43 packages indexed"
         - "    ✓ Provenance obtained from attestation"
         - "    ✓ No vulnerable packages detected"
         - { delay: scan }
         - ""
+        - ""
         - "## Overview"
         - ""
-        - "                   │                Analyzed Image                "
-        - "───────────────────┼──────────────────────────────────────────────"
+        - "                   │           Analyzed Image           "
+        - "───────────────────┼─────────────────────────────────────"
         - "  Target           │  {{ state.org }}/dhi-node:22"
         - "    digest         │  6f1c9a02b3ee"
         - "    platform       │ linux/arm64/v8"
@@ -147,9 +150,11 @@ scenarios:
         - "    size           │ 18 MB"
         - "    packages       │ 43"
         - ""
+        - ""
         - "## Packages and Vulnerabilities"
         - ""
         - "    ✓ No vulnerable packages detected"
+        - ""
         - ""
         - "0 vulnerabilities found in 43 packages"
         - "  CRITICAL     0"
@@ -164,17 +169,20 @@ scenarios:
       state: { image.hardened: false }
     then:
       state: { scout: { scanned: true } }
+      # Structure + values mirror real `docker scout cves node:22-slim` output
+      # captured locally (scout-cli 1.23.1): Overview table, per-package blocks
+      # with purl + per-CVE URL / Affected range / Fixed version, and the footer.
       output:
-        - "    i New version 1.24.0 available (installed version is 1.23.1)"
-        - "    ✓ SBOM obtained from attestation, 314 packages found"
-        - "    ✓ Provenance obtained from attestation"
+        - "    i New version 1.24.0 available (installed version is 1.23.1) at https://github.com/docker/scout-cli"
+        - "    ✓ SBOM of image already cached, 314 packages indexed"
         - "    ✗ Detected 20 vulnerable packages with a total of 63 vulnerabilities"
         - { delay: scan }
         - ""
+        - ""
         - "## Overview"
         - ""
-        - "                   │                Analyzed Image                "
-        - "───────────────────┼──────────────────────────────────────────────"
+        - "                   │           Analyzed Image           "
+        - "───────────────────┼─────────────────────────────────────"
         - "  Target           │  node:22-slim"
         - "    digest         │  253da19867dd"
         - "    platform       │ linux/arm64/v8"
@@ -182,24 +190,53 @@ scenarios:
         - "    vulnerabilities│    3C     9H    16M    29L     6?"
         - "    size           │ 80 MB"
         - "    packages       │ 314"
+        - "  Base image       │  oisupport/staging-arm64v8:a9e2b8e4…"
+        - ""
         - ""
         - "## Packages and Vulnerabilities"
         - ""
         - "   2C     2H     2M     3L     4?  perl 5.36.0-7+deb12u3"
-        - "    ✗ CRITICAL CVE-2026-13221    not fixed"
-        - "    ✗ CRITICAL CVE-2026-12087    not fixed"
-        - "    ✗ HIGH     CVE-2026-48959    not fixed"
-        - "    ✗ HIGH     CVE-2026-48962    not fixed"
+        - "pkg:deb/debian/perl@5.36.0-7%2Bdeb12u3?os_distro=bookworm"
         - ""
-        - "   1C     1H     4M     0L  tar 7.5.11 (npm)"
-        - "    ✗ CRITICAL CVE-2026-40108    fixed in 7.5.12"
-        - "    ✗ HIGH     CVE-2026-40109    fixed in 7.5.12"
+        - "    ✗ CRITICAL CVE-2026-13221"
+        - "      https://scout.docker.com/v/CVE-2026-13221"
+        - "      Affected range : >0"
+        - "      Fixed version  : not fixed"
         - ""
-        - "   0C     3H     1M     0L  brace-expansion 2.0.2 (npm)"
-        - "    ✗ HIGH     CVE-2026-5915     fixed in 2.0.3"
+        - "    ✗ CRITICAL CVE-2026-12087"
+        - "      https://scout.docker.com/v/CVE-2026-12087"
+        - "      Affected range : >0"
+        - "      Fixed version  : not fixed"
         - ""
-        - "   0C     1H     1M     0L  ip-address 10.1.0 (npm)"
-        - "    ✗ HIGH     CVE-2026-3739     fixed in 10.1.1"
+        - "    ✗ HIGH CVE-2026-48959"
+        - "      https://scout.docker.com/v/CVE-2026-48959"
+        - "      Affected range : >0"
+        - "      Fixed version  : not fixed"
+        - ""
+        - "   1C     1H     4M     0L  tar 7.5.11"
+        - "pkg:npm/tar@7.5.11"
+        - ""
+        - "    ✗ CRITICAL CVE-2026-59873"
+        - "      https://scout.docker.com/v/CVE-2026-59873"
+        - "      Affected range : <=7.5.18"
+        - "      Fixed version  : 7.5.19"
+        - ""
+        - "   0C     3H     1M     0L  brace-expansion 2.0.2"
+        - "pkg:npm/brace-expansion@2.0.2"
+        - ""
+        - "    ✗ HIGH CVE-2026-13149"
+        - "      https://scout.docker.com/v/CVE-2026-13149"
+        - "      Affected range : >=2.0.0, <2.1.2"
+        - "      Fixed version  : 2.1.2"
+        - ""
+        - "   0C     1H     1M     0L  ip-address 10.1.0"
+        - "pkg:npm/ip-address@10.1.0"
+        - ""
+        - "    ✗ HIGH CVE-2026-42338"
+        - "      https://scout.docker.com/v/CVE-2026-42338"
+        - "      Affected range : <=10.1.0"
+        - "      Fixed version  : 10.1.1"
+        - ""
         - ""
         - "63 vulnerabilities found in 20 packages"
         - "  CRITICAL     3"
@@ -214,7 +251,8 @@ scenarios:
       command: [docker, scout, compare]
     then:
       output:
-        - "    i Comparing {{ state.org }}/dhi-node:22 to node:22-slim"
+        - "    ! This command is experimental and its behaviour might change in the future"
+        - "    i Comparing image {{ state.org }}/dhi-node:22 to node:22-slim"
         - { delay: scan }
         - ""
         - "                     │  {{ state.org }}/dhi-node:22  │  node:22-slim  │  diff"
@@ -231,26 +269,51 @@ scenarios:
   - id: scout-quickview
     when:
       command: [docker, scout, quickview]
+    # Mirrors real `docker scout quickview node:22-slim`: overview line + the
+    # organization policy-status table (Status / Policy / Results).
     then:
       output:
-        - "  Target       │  node:22-slim     │    3C  9H  16M  29L"
-        - "  Base image   │  {{ state.org }}/dhi-node:22  │    0C  0H  0M  0L"
-        - "  Run `docker scout recommendations node:22-slim` for remediation."
+        - "    ✓ SBOM of image already cached, 314 packages indexed"
+        - "    ...Evaluating policies"
+        - "    ✓ Policy evaluation completed"
+        - { delay: medium }
+        - ""
+        - " Target     │  node:22-slim  │    3C     9H    16M    29L     6?"
+        - "   digest   │  253da19867dd  │"
+        - " Base image │  oisupport/staging-arm64v8:a9e2b8e4…  │"
+        - ""
+        - "Policy status  FAILED  (2/7 policies met)"
+        - ""
+        - " Status │                     Policy                     │      Results     "
+        - "────────┼────────────────────────────────────────────────┼──────────────────"
+        - " !      │ Image runs as the root user                    │"
+        - " !      │ Copyleft licensed packages found               │  360 packages"
+        - " !      │ Fixable critical or high vulnerabilities found │  1C  7H  0M  0L"
+        - " ✓      │ No high-profile vulnerabilities                │  0C  0H  0M  0L"
+        - " !      │ Outdated base images found                     │"
+        - " ✓      │ No unapproved base images                      │  0 deviations"
+        - " !      │ Required supply chain attestations missing     │  1 deviation"
 
   # ---- Scout SBOM ------------------------------------------------------------
   - id: scout-sbom
     when:
       command: [docker, scout, sbom]
+    # Real `docker scout sbom --format list <img>` prints this box table
+    # (Name / Version / Type), alphabetically. Bare `sbom` emits JSON.
     then:
       output:
-        - "    ✓ SBOM obtained from attestation"
-        - "NAME                        VERSION        TYPE"
-        - "node                        22.14.0        binary"
-        - "express                     4.21.2         npm"
-        - "pg                          8.13.1         npm"
-        - "tar                         7.5.11         npm"
-        - "brace-expansion             2.0.2          npm"
-        - "ip-address                  10.1.0         npm"
+        - "    ✓ SBOM obtained from attestation, 43 packages indexed"
+        - ""
+        - "             Name              │  Version   │  Type  "
+        - "───────────────────────────────┼────────────┼────────"
+        - " base-files                    │ 12.4       │ deb    "
+        - " ca-certificates               │ 20230311   │ deb    "
+        - " corepack                      │ 0.30.0     │ npm    "
+        - " libc6                         │ 2.36-9     │ deb    "
+        - " node                          │ 22.14.0    │ binary "
+        - " npm                           │ 10.9.2     │ npm    "
+        - " openssl                       │ 3.0.16     │ deb    "
+        - " zlib1g                        │ 1:1.2.13   │ deb    "
         - "…43 packages total. Use --format spdx-json for the full document."
 
   # ---- Scout policy — hardened image PASSES ----------------------------------
@@ -262,12 +325,15 @@ scenarios:
       output:
         - "    i Evaluating policies from .docker/scout-policy.yaml"
         - { delay: medium }
-        - "  ✓ PASS  no-critical-cves            0 critical"
-        - "  ✓ PASS  no-high-cves                0 high"
-        - "  ✓ PASS  no-fixable-critical-high    0 fixable critical/high"
-        - "  ✓ PASS  base-image-not-outdated     up to date"
         - ""
-        - "Policy evaluation: PASSED (4/4)"
+        - " Status │            Policy            │       Results      "
+        - "────────┼─────────────────────────────┼────────────────────"
+        - " ✓      │ no-critical-cves            │  0 critical"
+        - " ✓      │ no-high-cves                │  0 high"
+        - " ✓      │ no-fixable-critical-high    │  0 fixable C/H"
+        - " ✓      │ base-image-not-outdated     │  up to date"
+        - ""
+        - "Policy status  PASSED  (4/4 policies met)"
 
   # ---- Scout policy — community image FAILS ----------------------------------
   - id: scout-policy-community
@@ -278,12 +344,15 @@ scenarios:
       output:
         - "    i Evaluating policies from .docker/scout-policy.yaml"
         - { delay: medium }
-        - "  ✗ FAIL  no-critical-cves            3 critical (max 0)"
-        - "  ✗ FAIL  no-high-cves                9 high (max 0)"
-        - "  ✗ FAIL  no-fixable-critical-high    2 fixable (max 0)"
-        - "  ✓ PASS  base-image-not-outdated     up to date"
         - ""
-        - "Policy evaluation: FAILED (2/4)"
+        - " Status │            Policy            │       Results      "
+        - "────────┼─────────────────────────────┼────────────────────"
+        - " ✗      │ no-critical-cves            │  3 critical (max 0)"
+        - " ✗      │ no-high-cves                │  9 high (max 0)"
+        - " ✗      │ no-fixable-critical-high    │  2 fixable (max 0)"
+        - " ✓      │ base-image-not-outdated     │  up to date"
+        - ""
+        - "Policy status  FAILED  (1/4 policies met)"
         - "Switch the base image to {{ state.org }}/dhi-node:22 to pass the gate."
 
   # ---- docker build ----------------------------------------------------------
@@ -352,10 +421,12 @@ scenarios:
   - id: docker-inspect-user
     when:
       command: [docker, inspect]
+    # Real `docker inspect --format '{{.Config.User}}' node:22-slim` prints an
+    # EMPTY line — no USER set means the container runs as root.
     then:
       output:
-        - "root"
-        - "(node:22-slim runs as root unless you add a USER line — DHI defaults to nonroot.)"
+        - ""
+        - "(empty User field = runs as root. node:22-slim sets no USER; a DHI base defaults to UID 1000 nonroot.)"
 
   - id: docker-image-ls
     when:

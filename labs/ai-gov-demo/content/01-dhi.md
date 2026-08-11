@@ -26,7 +26,7 @@ docker image ls
 **349 MB** on disk, and — critically — it runs as **root** unless you add a `USER` line:
 
 ```bash terminal-id=host
-docker inspect node:22-slim
+docker inspect --format '{{.Config.User}}' node:22-slim
 ```
 
 `root` + a full shell + a package manager is exactly what an attacker wants after a

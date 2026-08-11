@@ -40,7 +40,7 @@ A hardened image isn't just fewer CVEs — it's **verifiable**. Scout reads the 
 signed SBOM and provenance so you know exactly what's inside and where it came from:
 
 ```bash terminal-id=host
-docker scout sbom $$org$$/dhi-node:22
+docker scout sbom --format list $$org$$/dhi-node:22
 ```
 
 ## Step 4 — The policy gate
