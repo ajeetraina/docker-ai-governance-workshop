@@ -1,0 +1,637 @@
+version: "2.0"
+
+metadata:
+  id: ai-gov-demo
+  title: "Docker AI Governance — Hardened by Default"
+  summary: "Community image → hardened, signed, policy-gated workload, then a governed AI agent."
+
+# ── Runtime state ────────────────────────────────────────────────────────────
+# Read in `when.state`, written in `then.state`. Seeded here.
+state:
+  org: "myorg"
+  image:
+    hardened: false      # flips true once the DHI base is pulled / Dockerfile fixed
+  scout:
+    scanned: false
+  signing:
+    configured: false    # toggled by the "Signing credentials" control
+  sandbox:
+    active: false
+  agent:
+    active: false
+
+settings:
+  streaming: true
+  streamDelayMs: 16
+  agentThinkMs: 650
+  pace:
+    short: 250
+    medium: 700
+    long: 1300
+    pull: 850
+    scan: 1500
+    build: 900
+
+# A Settings toggle so learners can "configure signing" and re-run failed CI.
+controls:
+  - id: signing-creds
+    label: "Configure image-signing credentials"
+    description: "Provisions a keyless cosign identity so CI can sign & push. Toggle on, then Re-run the failed CI job."
+    state: signing.configured
+    enabled: true
+    disabled: false
+
+defaults:
+  unmatched:
+    stderr:
+      - "Error: command not recognised in this lab."
+      - "Try the Run buttons in the instructions, or type help."
+    exit: 1
+
+# ── CI catalog ───────────────────────────────────────────────────────────────
+workflows:
+  - id: build-sign-push
+    name: "Build · Sign · Push"
+    on: push
+    steps:
+      - id: build
+        name: "Build image (DHI base)"
+        logs:
+          - "$ docker buildx build -t myorg/catalog-service:latest ."
+          - "=> [internal] load build definition from Dockerfile"
+          - "=> [base 1/4] FROM myorg/dhi-node:22"
+          - "=> [base 2/4] WORKDIR /usr/local/app"
+          - "=> [final 3/4] RUN npm ci --omit=dev --ignore-scripts"
+          - "=> [final 4/4] COPY ./src ./src"
+          - "=> exporting to image"
+          - "=> => naming to myorg/catalog-service:latest    ✓"
+      - id: scout
+        name: "Scout policy gate"
+        logs:
+          - "$ docker scout policy myorg/catalog-service:latest"
+          - "  ✓ no-critical-cves         0 critical    PASS"
+          - "  ✓ no-high-cves             0 high        PASS"
+          - "  ✓ no-fixable-critical-high 0 fixable     PASS"
+          - "  ✓ base-image-not-outdated  up to date    PASS"
+          - "Policy evaluation: PASSED"
+      - id: sign
+        name: "Sign & push"
+        requires: signing.configured
+        logs:
+          - "$ cosign sign --yes myorg/catalog-service:latest"
+          - "Generating ephemeral keys..."
+          - "Retrieving signed certificate from Fulcio..."
+          - "tlog entry created with index: 148372641"
+          - "Pushed signature to registry    ✓"
+        failure:
+          error: "Signing credentials not configured — enable the control and re-run."
+          logs:
+            - "$ cosign sign --yes myorg/catalog-service:latest"
+            - "Error: no signing identity available (COSIGN_EXPERIMENTAL unset, no OIDC token)"
+            - "hint: turn on Configure image-signing credentials in Settings, then Re-run."
+
+# ── Scenarios (MOST SPECIFIC FIRST — first match wins) ───────────────────────
+scenarios:
+
+  # ---- reset -----------------------------------------------------------------
+  - id: demo-reset
+    when:
+      command: [demo, reset]
+    then:
+      state:
+        image: { hardened: false }
+        scout: { scanned: false }
+        signing: { configured: false }
+        sandbox: { active: false }
+        agent: { active: false }
+      output:
+        - "↺ Demo state reset. image.hardened=false · scout.scanned=false · signing=off · sandbox=off"
+
+  - id: help
+    when:
+      command: [help]
+    then:
+      output:
+        - "Docker AI Governance lab — things to try"
+        - "  docker scout cves node:22-slim      scan the community image"
+        - "  docker pull {{ state.org }}/dhi-node:22         pull the hardened base"
+        - "  docker scout compare ...            before/after diff"
+        - "  docker scout policy ...             run the policy gate"
+        - "  git push                            trigger the Build·Sign·Push pipeline"
+        - "  sbx create / sbx run                run the agent in a sandbox"
+        - "  demo reset                          reset all lab state"
+
+  # ---- Scout CVE scan — AFTER (hardened) -------------------------------------
+  - id: scout-cves-hardened
+    when:
+      command: [docker, scout, cves]
+      state: { image.hardened: true }
+    then:
+      state: { scout: { scanned: true } }
+      output:
+        - "    i Target image is a Docker Hardened Image"
+        - "    ✓ SBOM obtained from attestation, 43 packages found"
+        - "    ✓ Provenance obtained from attestation"
+        - "    ✓ No vulnerable packages detected"
+        - { delay: scan }
+        - ""
+        - "## Overview"
+        - ""
+        - "                   │                Analyzed Image                "
+        - "───────────────────┼──────────────────────────────────────────────"
+        - "  Target           │  {{ state.org }}/dhi-node:22"
+        - "    digest         │  6f1c9a02b3ee"
+        - "    platform       │ linux/arm64/v8"
+        - "    provenance     │ https://github.com/docker/hardened-images"
+        - "    vulnerabilities│    0C     0H     0M     0L"
+        - "    size           │ 18 MB"
+        - "    packages       │ 43"
+        - ""
+        - "## Packages and Vulnerabilities"
+        - ""
+        - "    ✓ No vulnerable packages detected"
+        - ""
+        - "0 vulnerabilities found in 43 packages"
+        - "  CRITICAL     0"
+        - "  HIGH         0"
+        - "  MEDIUM       0"
+        - "  LOW          0"
+
+  # ---- Scout CVE scan — BEFORE (community) — real captured output ------------
+  - id: scout-cves-community
+    when:
+      command: [docker, scout, cves]
+      state: { image.hardened: false }
+    then:
+      state: { scout: { scanned: true } }
+      output:
+        - "    i New version 1.24.0 available (installed version is 1.23.1)"
+        - "    ✓ SBOM obtained from attestation, 314 packages found"
+        - "    ✓ Provenance obtained from attestation"
+        - "    ✗ Detected 20 vulnerable packages with a total of 63 vulnerabilities"
+        - { delay: scan }
+        - ""
+        - "## Overview"
+        - ""
+        - "                   │                Analyzed Image                "
+        - "───────────────────┼──────────────────────────────────────────────"
+        - "  Target           │  node:22-slim"
+        - "    digest         │  253da19867dd"
+        - "    platform       │ linux/arm64/v8"
+        - "    provenance     │ https://github.com/nodejs/docker-node.git"
+        - "    vulnerabilities│    3C     9H    16M    29L     6?"
+        - "    size           │ 80 MB"
+        - "    packages       │ 314"
+        - ""
+        - "## Packages and Vulnerabilities"
+        - ""
+        - "   2C     2H     2M     3L     4?  perl 5.36.0-7+deb12u3"
+        - "    ✗ CRITICAL CVE-2026-13221    not fixed"
+        - "    ✗ CRITICAL CVE-2026-12087    not fixed"
+        - "    ✗ HIGH     CVE-2026-48959    not fixed"
+        - "    ✗ HIGH     CVE-2026-48962    not fixed"
+        - ""
+        - "   1C     1H     4M     0L  tar 7.5.11 (npm)"
+        - "    ✗ CRITICAL CVE-2026-40108    fixed in 7.5.12"
+        - "    ✗ HIGH     CVE-2026-40109    fixed in 7.5.12"
+        - ""
+        - "   0C     3H     1M     0L  brace-expansion 2.0.2 (npm)"
+        - "    ✗ HIGH     CVE-2026-5915     fixed in 2.0.3"
+        - ""
+        - "   0C     1H     1M     0L  ip-address 10.1.0 (npm)"
+        - "    ✗ HIGH     CVE-2026-3739     fixed in 10.1.1"
+        - ""
+        - "63 vulnerabilities found in 20 packages"
+        - "  CRITICAL     3"
+        - "  HIGH         9"
+        - "  MEDIUM       16"
+        - "  LOW          29"
+        - "  UNSPECIFIED  6"
+
+  # ---- Scout compare (before → after) ----------------------------------------
+  - id: scout-compare
+    when:
+      command: [docker, scout, compare]
+    then:
+      output:
+        - "    i Comparing {{ state.org }}/dhi-node:22 to node:22-slim"
+        - { delay: scan }
+        - ""
+        - "                     │  {{ state.org }}/dhi-node:22  │  node:22-slim  │  diff"
+        - "─────────────────────┼───────────────────────┼───────────────┼────────"
+        - "  critical           │           0           │       3       │  -3"
+        - "  high               │           0           │       9       │  -9"
+        - "  medium             │           0           │      16       │  -16"
+        - "  low                │           0           │      29       │  -29"
+        - "  packages           │          43           │     314       │  -271"
+        - "  size               │         18 MB         │     80 MB      │  -62 MB"
+        - ""
+        - "  ✓ 63 fewer vulnerabilities · 271 fewer packages · 78% smaller"
+
+  - id: scout-quickview
+    when:
+      command: [docker, scout, quickview]
+    then:
+      output:
+        - "  Target       │  node:22-slim     │    3C  9H  16M  29L"
+        - "  Base image   │  {{ state.org }}/dhi-node:22  │    0C  0H  0M  0L"
+        - "  Run `docker scout recommendations node:22-slim` for remediation."
+
+  # ---- Scout SBOM ------------------------------------------------------------
+  - id: scout-sbom
+    when:
+      command: [docker, scout, sbom]
+    then:
+      output:
+        - "    ✓ SBOM obtained from attestation"
+        - "NAME                        VERSION        TYPE"
+        - "node                        22.14.0        binary"
+        - "express                     4.21.2         npm"
+        - "pg                          8.13.1         npm"
+        - "tar                         7.5.11         npm"
+        - "brace-expansion             2.0.2          npm"
+        - "ip-address                  10.1.0         npm"
+        - "…43 packages total. Use --format spdx-json for the full document."
+
+  # ---- Scout policy — hardened image PASSES ----------------------------------
+  - id: scout-policy-hardened
+    when:
+      command: [docker, scout, policy]
+      state: { image.hardened: true }
+    then:
+      output:
+        - "    i Evaluating policies from .docker/scout-policy.yaml"
+        - { delay: medium }
+        - "  ✓ PASS  no-critical-cves            0 critical"
+        - "  ✓ PASS  no-high-cves                0 high"
+        - "  ✓ PASS  no-fixable-critical-high    0 fixable critical/high"
+        - "  ✓ PASS  base-image-not-outdated     up to date"
+        - ""
+        - "Policy evaluation: PASSED (4/4)"
+
+  # ---- Scout policy — community image FAILS ----------------------------------
+  - id: scout-policy-community
+    when:
+      command: [docker, scout, policy]
+      state: { image.hardened: false }
+    then:
+      output:
+        - "    i Evaluating policies from .docker/scout-policy.yaml"
+        - { delay: medium }
+        - "  ✗ FAIL  no-critical-cves            3 critical (max 0)"
+        - "  ✗ FAIL  no-high-cves                9 high (max 0)"
+        - "  ✗ FAIL  no-fixable-critical-high    2 fixable (max 0)"
+        - "  ✓ PASS  base-image-not-outdated     up to date"
+        - ""
+        - "Policy evaluation: FAILED (2/4)"
+        - "Switch the base image to {{ state.org }}/dhi-node:22 to pass the gate."
+
+  # ---- docker build ----------------------------------------------------------
+  - id: docker-build-hardened
+    when:
+      command: [docker, build]
+      state: { image.hardened: true }
+    then:
+      output:
+        - "[+] Building with DHI base {{ state.org }}/dhi-node:22"
+        - { text: "=> [base 1/4] FROM {{ state.org }}/dhi-node:22", delay: build }
+        - { text: "=> [base 2/4] WORKDIR /usr/local/app", delay: short }
+        - { text: "=> [final 3/4] RUN npm ci --omit=dev --ignore-scripts", delay: build }
+        - { text: "=> [final 4/4] COPY ./src ./src", delay: short }
+        - { text: "=> exporting to image", delay: medium }
+        - "=> => naming to {{ state.org }}/catalog-service:dhi    ✓"
+        - ""
+        - "Build complete  {{ state.org }}/catalog-service:dhi  (non-root, distroless)"
+
+  - id: docker-build-community
+    when:
+      command: [docker, build]
+    then:
+      output:
+        - "[+] Building with community base node:22-slim"
+        - { text: "=> [base 1/4] FROM node:22-slim", delay: build }
+        - { text: "=> [final 3/4] RUN npm ci --omit=dev --ignore-scripts", delay: build }
+        - { text: "=> exporting to image", delay: medium }
+        - "=> => naming to {{ state.org }}/catalog-service:latest    ✓"
+        - ""
+        - "⚠ Built on node:22-slim — 63 known CVEs inherited from the base image."
+
+  # ---- docker pull — hardened (flips state) ----------------------------------
+  - id: docker-pull-dhi
+    when:
+      command: [docker, pull]
+      args:
+        0: { oneOf: ["{{ state.org }}/dhi-node:22", "myorg/dhi-node:22", "myorg/dhi-node", "docker/dhi-node:22"] }
+    then:
+      state: { image: { hardened: true } }
+      output:
+        - "22: Pulling from {{ state.org }}/dhi-node"
+        - { text: "Verifying image signature against Docker OIDC issuer…", delay: short }
+        - { text: "a1b2c3d4e5f6: Pull complete", delay: pull }
+        - { text: "Digest: sha256:6f1c9a02b3ee…", delay: short }
+        - "Status: Downloaded newer image for {{ state.org }}/dhi-node:22"
+        - "✓ Signature verified · distroless · runs as UID 1000 (nonroot)"
+
+  # ---- docker pull — community ----------------------------------------------
+  - id: docker-pull-community
+    when:
+      command: [docker, pull]
+      args:
+        0: { any: true }
+    then:
+      output:
+        - "22-slim: Pulling from library/node"
+        - { text: "759f4bef1478: Pull complete", delay: pull }
+        - { text: "b28fd44f3b09: Pull complete", delay: short }
+        - { text: "0f5d7465a5bb: Pull complete", delay: pull }
+        - { text: "eb6939232e6e: Pull complete", delay: short }
+        - "Digest: sha256:d649c27dae7ba0137b3cef5dd75baa422c08dc3d9e3fc0c23dfb172dc3cc6436"
+        - "Status: Downloaded newer image for {{ args.0 }}"
+
+  # ---- docker inspect user ---------------------------------------------------
+  - id: docker-inspect-user
+    when:
+      command: [docker, inspect]
+    then:
+      output:
+        - "root"
+        - "(node:22-slim runs as root unless you add a USER line — DHI defaults to nonroot.)"
+
+  - id: docker-image-ls
+    when:
+      command: [docker, image, ls]
+    then:
+      output:
+        - "REPOSITORY                TAG       SIZE"
+        - "node                      22-slim   349MB"
+        - "{{ state.org }}/dhi-node          22        18.2MB"
+        - "{{ state.org }}/catalog-service   dhi       46.8MB"
+        - "{{ state.org }}/catalog-service   latest    198MB"
+
+  # ---- git push → CI ---------------------------------------------------------
+  - id: git-push-signed
+    when:
+      command: [git, push]
+      state: { signing.configured: true }
+    then:
+      output:
+        - "Enumerating objects: 12, done."
+        - "To github.com:{{ state.org }}/catalog-service.git"
+        - "   a1b2c3d..e4f5g6h  main -> main"
+        - "✓ Pushed. CI triggered — see the CI tab."
+      ci:
+        workflow: build-sign-push
+        commit: "Harden base image + enable signing"
+
+  - id: git-push-unsigned
+    when:
+      command: [git, push]
+    then:
+      output:
+        - "Enumerating objects: 12, done."
+        - "To github.com:{{ state.org }}/catalog-service.git"
+        - "   a1b2c3d..e4f5g6h  main -> main"
+        - "⚠ Pushed, but signing credentials are not configured — CI will fail at Sign & push."
+      ci:
+        workflow: build-sign-push
+        commit: "Harden base image"
+
+  # ---- Docker Sandboxes (sbx) ------------------------------------------------
+  - id: sbx-version
+    when:
+      command: [sbx, version]
+    then:
+      output:
+        - "sbx version: v0.38.0"
+
+  - id: sbx-create
+    when:
+      command: [sbx, create]
+    then:
+      state: { sandbox: { active: true } }
+      output:
+        - "Creating sandbox 'catalog-sandbox'…"
+        - { text: "Applying policy .docker/sbx-policy.yaml", delay: short }
+        - { text: "  network: default-deny (2 hosts allowed)", delay: short }
+        - { text: "  filesystem: /usr/local/app writable, node_modules read-only", delay: short }
+        - { text: "  capabilities: drop ALL · user: nonroot", delay: short }
+        - "✓ Sandbox 'catalog-sandbox' ready (isolated, policy-enforced)."
+
+  - id: sbx-policy
+    when:
+      command: [sbx, policy]
+    then:
+      output:
+        - "Sandbox policy (.docker/sbx-policy.yaml)"
+        - "  network      default: deny   allow: registry-1.docker.io, scout.docker.com"
+        - "  filesystem   writable: /usr/local/app   readonly: node_modules"
+        - "  capabilities drop: ALL"
+        - "  user         nonroot"
+
+  - id: sbx-run
+    when:
+      command: [sbx, run]
+      state: { sandbox.active: true }
+    then:
+      output:
+        - "▶ Running inside sandbox 'catalog-sandbox' (network default-deny)"
+        - { text: "catalog-service listening on 3000", delay: medium }
+        - "✓ App is up — outbound network blocked except allow-listed hosts."
+
+  - id: sbx-run-nosandbox
+    when:
+      command: [sbx, run]
+    then:
+      output:
+        - "Error: no sandbox found. Run sbx create --name catalog-sandbox first."
+      exit: 1
+
+  - id: sbx-exec-ps
+    when:
+      command: [sbx, exec]
+    then:
+      output:
+        - "USER   PID  COMMAND"
+        - "nonroot  1  node src/index.js"
+        - "nonroot 27  ps aux"
+        - "(PID 1 is the app, not root — process tree is isolated to the sandbox.)"
+
+  - id: sbx-mcp
+    when:
+      command: [sbx, mcp]
+    then:
+      output:
+        - "MCP servers registered with this sandbox"
+        - "  ✓ docker-scout    tools: cves, policy         (allowed)"
+        - "  ✓ filesystem      tools: read, write          (write needs approval)"
+        - "  ✗ network-fetch   tools: fetch                (denied by mcp-policy.yaml)"
+
+  # ---- docker mcp (governance) ----------------------------------------------
+  - id: docker-mcp-list
+    when:
+      command: [docker, mcp]
+      args:
+        0: { oneOf: [policy, list] }
+    then:
+      output:
+        - "MCP Gateway — tool policy (.docker/mcp-policy.yaml)"
+        - "  ALLOW  docker.scout.cves"
+        - "  ALLOW  docker.scout.policy"
+        - "  ALLOW  filesystem.read"
+        - "  APPROVE filesystem.write   (human-in-the-loop)"
+        - "  DENY   network.fetch      (no arbitrary outbound)"
+        - "  DENY   secrets.read       (agent never sees credentials)"
+
+  - id: docker-mcp-audit
+    when:
+      command: [docker, mcp]
+      args:
+        0: { any: true }
+    then:
+      output:
+        - "MCP Gateway audit log (last 5 tool calls)"
+        - "14:02:11  agent  docker.scout.cves   node:22-slim         ALLOW"
+        - "14:02:19  agent  filesystem.read     Dockerfile           ALLOW"
+        - "14:02:24  agent  filesystem.write    Dockerfile           APPROVED by user"
+        - "14:02:31  agent  network.fetch       http://169.254.169.254 DENY"
+        - "14:02:31  agent  secrets.read        REGISTRY_TOKEN       DENY"
+
+  # ---- docker compose --------------------------------------------------------
+  - id: compose-up
+    when:
+      command: [docker, compose, up]
+    then:
+      output:
+        - { text: "✔ Network catalog_default        Created", delay: short }
+        - { text: "✔ Container catalog-db-1         Started", delay: pull }
+        - { text: "✔ Container catalog-service-1    Started", delay: short }
+        - "✓ Stack is up. catalog-service on http://localhost:3000"
+
+  - id: compose-ps
+    when:
+      command: [docker, compose, ps]
+    then:
+      output:
+        - "NAME                 IMAGE                          STATUS         PORTS"
+        - "catalog-service-1    {{ state.org }}/catalog-service:latest  Up (healthy)   0.0.0.0:3000->3000/tcp"
+        - "catalog-db-1         {{ state.org }}/dhi-postgres:17         Up (healthy)   5432/tcp"
+
+  - id: compose-logs
+    when:
+      command: [docker, compose, logs]
+    then:
+      output:
+        - "catalog-db-1       | database system is ready to accept connections"
+        - "catalog-service-1  | > catalog-service@1.0.0 start"
+        - "catalog-service-1  | catalog-service listening on 3000"
+        - "catalog-service-1  | GET /api/products 200 14ms"
+
+  - id: compose-down
+    when:
+      command: [docker, compose, down]
+    then:
+      output:
+        - "✔ Container catalog-service-1    Removed"
+        - "✔ Container catalog-db-1         Removed"
+        - "✔ Network catalog_default        Removed"
+
+  # ---- AI agent session ------------------------------------------------------
+  - id: agent-start
+    when:
+      command: [docker, agent]
+      terminal: agent
+    then:
+      state: { agent: { active: true } }
+      output:
+        - "── Docker Agent · governed by MCP Gateway ─────────────────────────"
+        - "  Welcome, {{ state.org }}.   │  Every tool call is policy-checked and audited."
+        - "  ▄▀▄ agent         │  Try: 'scan this image'"
+        - "                     │  Try: 'fix the Dockerfile'"
+        - "  v2.1 · simulated   │  /exit to leave"
+        - "───────────────────────────────────────────────────────────────────"
+      session:
+        prompt: "› "
+        intro:
+          - "Try: 'scan this image' · 'fix the Dockerfile' · 'add a /health endpoint' · 'what policies apply?'"
+        outro:
+          - "Agent session ended."
+
+  - id: agent-scan
+    when:
+      agent: true
+      promptContains: [scan]
+    then:
+      state: { scout: { scanned: true } }
+      output:
+        - "● Reading Dockerfile…"
+        - "⎿  MCP: filesystem.read Dockerfile → ALLOW"
+        - "● Running docker scout cves on the base image"
+        - "⎿  MCP: docker.scout.cves → ALLOW"
+        - "   3 CRITICAL · 9 HIGH · 16 MEDIUM · 29 LOW  on node:22-slim"
+        - "   Recommendation: switch the base to {{ state.org }}/dhi-node:22 (0 known CVEs)."
+        - "· Done (3s)"
+
+  - id: agent-fix
+    when:
+      agent: true
+      promptContains: [fix]
+    then:
+      state: { image: { hardened: true } }
+      output:
+        - "● Reading Dockerfile"
+        - "⎿  MCP: filesystem.write Dockerfile → APPROVE (human-in-the-loop) → approved"
+        - "- FROM node:22-slim AS base"
+        - "+ FROM {{ state.org }}/dhi-node:22 AS base"
+        - "· Done (1s) — base image hardened. Re-run the scan to confirm 0 CVEs."
+      files:
+        - replace: Dockerfile
+          find: "FROM node:22-slim AS base"
+          with: "FROM myorg/dhi-node:22 AS base"
+
+  - id: agent-health
+    when:
+      agent: true
+      promptContains: [health]
+    then:
+      output:
+        - "● Reading src/index.js"
+        - "⎿  MCP: filesystem.write src/index.js → APPROVE → approved"
+        - "+ app.get('/health', (_, res) => res.sendStatus(200));"
+        - "· Done (1s) — /health endpoint added."
+      files:
+        - append: src/index.js
+          content: "\napp.get('/health', (_, res) => res.sendStatus(200));\n"
+
+  - id: agent-policy
+    when:
+      agent: true
+      promptContains: [polic]
+    then:
+      output:
+        - "● Reading .docker/mcp-policy.yaml and .docker/sbx-policy.yaml"
+        - "⎿  This sandbox enforces:"
+        - "   ALLOW  docker.scout.*, filesystem.read"
+        - "   APPROVE filesystem.write (human-in-the-loop)"
+        - "   DENY   network.fetch, secrets.read"
+        - "   network default-deny · caps dropped · runs nonroot"
+        - "· Done (1s)"
+
+  - id: agent-network-blocked
+    when:
+      agent: true
+      promptContains: [fetch]
+    then:
+      output:
+        - "● Attempting network.fetch…"
+        - "⎿  MCP Gateway: network.fetch → DENY (not in allow-list)"
+        - "   Logged to the audit trail. I can't reach arbitrary hosts from this sandbox."
+
+  # ---- Agent catch-all — MUST BE THE LAST SCENARIO ---------------------------
+  - id: claude-session
+    when:
+      agent: true
+    then:
+      output:
+        - "● Thinking…"
+        - "⎿  I can help with: scanning images, hardening the Dockerfile, adding a /health endpoint, or explaining the sandbox policy."
+        - "   Type /exit to leave agent mode."

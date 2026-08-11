@@ -1,0 +1,147 @@
+title: "Docker AI Governance — Hardened by Default"
+description: "Turn a CVE-ridden community image into a signed, policy-gated, hardened workload — then put a governed AI agent to work on it. DHI · Scout · Sandboxes · MCP."
+
+catalog:
+  icon: verified_user
+  tags: ["security", "governance", "supply-chain", "AI"]
+  estimatedMinutes: 35
+
+simulator: simulator.yaml
+
+# Turn on the engine-backed CI tab in the right-hand pane. The `git push`
+# scenarios trigger a run from the `workflows:` catalog in simulator.yaml.
+features:
+  ci:
+    title: CI
+    icon: rocket_launch
+
+# Two terminals share one machine: a normal shell and an AI agent REPL.
+terminals:
+  - id: host
+    title: Terminal
+    icon: terminal
+  - id: agent
+    title: Agent
+    icon: smart_toy
+
+# $$org$$ in markdown resolves to this. It mirrors state.org in the simulator,
+# which is what {{ state.org }} renders to in command output.
+variables:
+  org: myorg
+
+# Seed the virtual filesystem. Built-in `cat`/`ls` reflect these immediately;
+# scenarios and Save buttons write here too.
+files:
+  Dockerfile: |
+    # Community base — convenient, but ships a full Debian userland (and its CVEs).
+    FROM node:22-slim AS base
+    WORKDIR /usr/local/app
+    RUN useradd -m appuser && chown -R appuser /usr/local/app
+    USER appuser
+    COPY --chown=appuser:appuser package.json package-lock.json ./
+
+    FROM base AS final
+    ENV NODE_ENV=production
+    RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+    COPY ./src ./src
+    EXPOSE 3000
+    CMD ["node", "src/index.js"]
+
+  Dockerfile.hardened: |
+    # Docker Hardened Image base — distroless, non-root by default, minimal CVEs.
+    FROM myorg/dhi-node:22 AS base
+    WORKDIR /usr/local/app
+    COPY package.json package-lock.json ./
+
+    FROM base AS final
+    ENV NODE_ENV=production
+    RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+    COPY ./src ./src
+    EXPOSE 3000
+    # DHI runs as UID 1000 (nonroot) — no USER line needed.
+    CMD ["node", "src/index.js"]
+
+  compose.yaml: |
+    services:
+      catalog-service:
+        build: .
+        image: myorg/catalog-service:latest
+        ports: ["3000:3000"]
+        environment:
+          NODE_ENV: production
+          PORT: "3000"
+        depends_on: [db]
+      db:
+        image: myorg/dhi-postgres:17
+        environment:
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: catalog
+
+  src/index.js: |
+    const express = require("express");
+    const app = express();
+    const PORT = process.env.PORT || 3000;
+
+    app.get("/", (_, res) => res.json({ service: "catalog", ok: true }));
+
+    app.listen(PORT, () => console.log(`catalog-service listening on ${PORT}`));
+
+  .docker/scout-policy.yaml: |
+    # Docker Scout policy gate — enforced in CI and on `docker scout policy`.
+    policies:
+      - name: no-critical-cves
+        severity: critical
+        max: 0
+      - name: no-high-cves
+        severity: high
+        max: 0
+      - name: no-fixable-critical-high
+        fixable: true
+        severity: [critical, high]
+        max: 0
+      - name: base-image-not-outdated
+        rule: base-image-up-to-date
+
+  .docker/sbx-policy.yaml: |
+    # Docker Sandbox policy — what the agent's sandbox is allowed to do.
+    version: 1
+    network:
+      default: deny
+      allow:
+        - registry-1.docker.io      # pull hardened base images
+        - scout.docker.com          # CVE metadata
+    filesystem:
+      writable:
+        - /usr/local/app
+      readonly:
+        - /usr/local/app/node_modules
+    capabilities:
+      drop: [ALL]
+    user: nonroot
+
+  .docker/mcp-policy.yaml: |
+    # MCP Gateway policy — governs which tools the AI agent may call.
+    version: 1
+    gateway:
+      audit: true              # every tool call is logged
+      require_approval: [write_file, run_shell]
+    tools:
+      allow:
+        - docker.scout.cves
+        - docker.scout.policy
+        - filesystem.read
+        - filesystem.write
+      deny:
+        - network.fetch         # no arbitrary outbound calls
+        - secrets.read          # agent never sees credentials
+
+# Ordered instruction pages (left-hand panel).
+sections:
+  - title: Welcome
+    contentPath: content/00-welcome.md
+  - title: "1 · Docker Hardened Images"
+    contentPath: content/01-dhi.md
+  - title: "2 · Scout & Policy"
+    contentPath: content/02-scout.md
+  - title: "3 · AI Governance"
+    contentPath: content/03-ai-governance.md
